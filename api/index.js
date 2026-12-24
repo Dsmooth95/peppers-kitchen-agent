@@ -259,16 +259,42 @@ app.post('/api/chat', async (req, res) => {
       });
     }
 
-    // Extract final text reply
-    let assistantReply = '';
-    for (const block of response.content) {
-      if (block.type === 'text') {
-        assistantReply = block.text;
-        break;
-      }
+    // Extract final text reply (join all text blocks)
+    const extractText = (r) =>
+      r.content
+        .filter((b) => b.type === 'text')
+        .map((b) => b.text)
+        .join(' ')
+        .trim();
+
+    let assistantReply = extractText(response);
+
+    // Claude occasionally ends its turn right after update_order with no text,
+    // which used to leave the customer staring at a silent "frozen" Pepper.
+    // Retry once with a transient nudge (not persisted to history).
+    if (!assistantReply) {
+      response = await anthropic.messages.create({
+        model: 'claude-sonnet-4-6',
+        max_tokens: 1024,
+        system: SYSTEM_PROMPT,
+        tools: [UPDATE_ORDER_TOOL],
+        messages: [
+          ...session.history,
+          {
+            role: 'user',
+            content: '(System note: reply to the customer now in plain words.)',
+          },
+        ],
+      });
+      assistantReply = extractText(response);
     }
 
-    // Add final assistant message to history
+    if (!assistantReply) {
+      assistantReply = 'Sorry, could you say that one more time?';
+      response = { content: [{ type: 'text', text: assistantReply }] };
+    }
+
+    // Add final assistant message to history (never empty)
     session.history.push({ role: 'assistant', content: response.content });
 
     await redis.set(sessionKey(sessionId), session, { ex: SESSION_TTL_SECONDS });

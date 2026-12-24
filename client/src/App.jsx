@@ -86,12 +86,14 @@ export default function App() {
         });
         const data = await res.json();
 
-        if (data.reply) {
-          setMessages((prev) => [
-            ...prev,
-            { role: 'assistant', content: data.reply },
-          ]);
-        }
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            content:
+              data.reply || "Sorry, I didn't catch that. Could you say it again?",
+          },
+        ]);
         if (data.cartItems?.length > 0) {
           setCartItems(data.cartItems);
         }
